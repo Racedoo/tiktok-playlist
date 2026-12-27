@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Seguidilla: playlists de TikTok</title>
+<style>
+:root{color-scheme:light dark;--bg:#eef0fb;--card:#fff;--ink:#1c1740;--soft:#625e86;--line:#d5d6ee;--hot:#4b35d6;--on:#fff}
+@media(prefers-color-scheme:dark){:root{--bg:#15112e;--card:#211c45;--ink:#f0eefd;--soft:#aba6d2;--line:#383168;--hot:#b7f04a;--on:#15112e}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,sans-serif}
+main{max-width:860px;margin:auto;padding:20px;display:grid;gap:24px;grid-template-columns:minmax(0,340px) minmax(0,1fr)}
+@media(max-width:700px){main{grid-template-columns:1fr}}
+h1{grid-column:1/-1;margin:0;font-size:2rem;letter-spacing:-.03em}
+#screen{aspect-ratio:9/16;max-height:75vh;width:100%;background:#000;color:#fff;border-radius:18px;overflow:hidden;display:grid;place-items:center;text-align:center}
+iframe{width:100%;height:100%;border:0}
+button,input,select{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 12px}
+button{cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--hot)}
+.main{background:var(--hot);color:var(--on);border-color:var(--hot);font-weight:600}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.grow{flex:1;min-width:0}
+ol{padding:0;list-style-position:inside}
+li{display:flex;gap:6px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
+li .grow{text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+li.now .grow{background:var(--hot);color:var(--on)}
+p{color:var(--soft);margin:8px 0}
+</style>
+</head>
+<body>
+<main>
+<h1>Seguidilla</h1>
+<section>
+  <div id="screen">Elegí un video de la cola</div>
+  <div class="row" style="margin-top:10px">
+    <button id="prev" class="grow">Anterior</button>
+    <button id="play" class="main grow">Reproducir</button>
+    <button id="next" class="grow">Siguiente</button>
+  </div>
+  <label><input type="checkbox" id="loop"> Repetir la playlist</label>
+</section>
+<section>
+  <div class="row">
+    <select id="lists" class="grow" aria-label="Playlist"></select>
+    <button id="new">Nueva</button><button id="ren">Renombrar</button><button id="del">Borrar</button>
+  </div>
+  <div class="row">
+    <input id="url" class="grow" placeholder="Pegá un enlace de TikTok" aria-label="Enlace de TikTok">
+    <button id="add" class="main">Agregar</button>
+  </div>
+  <p id="msg" role="status"></p>
+  <ol id="queue"></ol>
+  <div class="row">
+    <button id="export">Exportar copia</button>
+    <button id="import">Importar copia</button>
+    <input type="file" id="file" accept=".json" hidden>
+  </div>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id), KEY='seguidilla';
+let data={cur:0,lists:['Trends','Edits','Memes','Música'].map(n=>({name:n,items:[]}))};
+try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&s.lists.length)data=s}catch(e){}
+let playing=null, frame=null;
+const list=()=>data.lists[data.cur];
+const say=t=>$('msg').textContent=t;
+function save(){try{localStorage.setItem(KEY,JSON.stringify(data))}catch(e){say('No se pudo guardar en este navegador. Exportá una copia.')}}
+function btn(text,label,fn,cls){const b=document.createElement('button');b.textContent=text;b.ariaLabel=label;b.onclick=fn;if(cls)b.className=cls;return b}
+function render(){
+  $('lists').replaceChildren(...data.lists.map((l,i)=>new Option(`${l.name} (${l.items.length})`,i,false,i===data.cur)));
+  $('queue').replaceChildren(...list().items.map((v,i)=>{
+    const li=document.createElement('li');
+    if(v===playing)li.className='now';
+    li.append(btn(v.title,'Reproducir '+v.title,()=>show(v),'grow'),
+      btn('↑','Subir',()=>move(i,-1)),btn('↓','Bajar',()=>move(i,1)),
+      btn('✕','Quitar',()=>{list().items.splice(i,1);if(v===playing)stop();save();render()}));
+    return li;
+  }));
+  if(!list().items.length){const p=document.createElement('p');p.textContent='Esta playlist está vacía. Pegá un enlace arriba.';$('queue').append(p)}
+}
+function move(i,d){const a=list().items,j=i+d;if(j<0||j>=a.length)return;[a[i],a[j]]=[a[j],a[i]];save();render()}
+function stop(){playing=null;frame=null;$('screen').textContent='Elegí un video de la cola'}
+function show(v){
+  playing=v;say('');
+  frame=document.createElement('iframe');
+  frame.allow='autoplay; fullscreen; encrypted-media';
+  frame.title=v.title;
+  frame.src=`https://www.tiktok.com/player/v1/${v.id}?autoplay=1&rel=0&description=1`;
+  $('screen').replaceChildren(frame);render();
+}
+function step(d,auto){
+  const a=list().items;if(!a.length)return;
+  let i=a.indexOf(playing);
+  i=i<0?0:i+d;
+  if($('loop').checked)i=(i+a.length)%a.length;
+  if(a[i])show(a[i]);else if(auto)say('Terminó la playlist.');
+}
+addEventListener('message',e=>{
+  if(!frame||e.source!==frame.contentWindow||e.origin!=='https://www.tiktok.com')return;
+  const m=e.data;if(!m||!m['x-tiktok-player'])return;
+  if(m.type==='onStateChange'&&m.value===0)step(1,true);
+  if(m.type==='onPlayerError'){
+    say('TikTok no pudo reproducir este video. Detalle: '+JSON.stringify(m.value)+' ');
+    const a=document.createElement('a');a.href='https://www.tiktok.com/@_/video/'+playing.id;a.target='_blank';a.rel='noopener';a.textContent='Abrir en TikTok';a.style.color='inherit';
+    $('msg').append(a);
+  }
+});
+async function add(){
+  const url=$('url').value.trim(), m=url.match(/tiktok\.com\/.*?(?:video|photo)\/(\d{10,})/);
+  if(!m){say('Necesito el enlace largo, con /video/ y un número. Si es vm.tiktok.com, abrilo en el navegador y copiá la dirección final.');return}
+  const v={id:m[1],title:(url.match(/@[\w.]+/)||['Video'])[0]+' · '+m[1].slice(-5)};
+  list().items.push(v);$('url').value='';say('Agregado.');save();render();
+  try{const r=await fetch('https://www.tiktok.com/oembed?url='+encodeURIComponent(url));const j=await r.json();if(j.title){v.title=j.title;save();render()}}catch(e){}
+}
+$('add').onclick=add;
+$('url').onkeydown=e=>{if(e.key==='Enter')add()};
+$('prev').onclick=()=>step(-1);
+$('next').onclick=()=>step(1);
+$('play').onclick=()=>{const a=list().items;if(a.length)show(a.includes(playing)?playing:a[0]);else say('Primero agregá un video.')};
+$('lists').onchange=e=>{data.cur=+e.target.value;stop();save();render()};
+$('new').onclick=()=>{const n=prompt('Nombre de la playlist');if(!n)return;data.cur=data.lists.push({name:n,items:[]})-1;stop();save();render()};
+$('ren').onclick=()=>{const n=prompt('Nuevo nombre',list().name);if(n){list().name=n;save();render()}};
+$('del').onclick=()=>{if(data.lists.length<2)return say('Tiene que quedar al menos una playlist.');if(!confirm(`¿Borrar "${list().name}"?`))return;data.lists.splice(data.cur,1);data.cur=0;stop();save();render()};
+$('export').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));a.download='mis-playlists.json';a.click()};
+$('import').onclick=()=>$('file').click();
+$('file').onchange=async e=>{try{const d=JSON.parse(await e.target.files[0].text());if(!d.lists.every(l=>Array.isArray(l.items)&&l.items.every(v=>/^\d+$/.test(v.id))))throw 0;data=d;data.cur=0;stop();save();render();say('Copia importada.')}catch(x){say('Ese archivo no es una copia válida.')}};
+render();
+</script>
+</body>
+</html>
